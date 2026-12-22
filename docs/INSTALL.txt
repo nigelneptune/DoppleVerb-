@@ -1,0 +1,20 @@
+Neptune Precision AudioWare - DoppelVerb v0.1.0
+===============================================
+
+Windows (64-bit)
+  1. Before extracting: right-click the zip > Properties > tick "Unblock" > OK.
+     (This is an unsigned build.)
+  2. Close your DAW.
+  3. Copy the whole "DoppelVerb.vst3" folder to
+         C:\Program Files\Common Files\VST3
+  4. Start the DAW and rescan plugins. DoppelVerb is listed under Reverb,
+     vendor "Neptune Precision AudioWare".
+  "DoppelVerb.exe" is the standalone version and needs no installation.
+
+macOS 11 or later (Intel and Apple Silicon)
+  Copy DoppelVerb.component to  ~/Library/Audio/Plug-Ins/Components
+  and/or DoppelVerb.vst3 to     ~/Library/Audio/Plug-Ins/VST3
+  then restart the DAW. The build isn't notarized, so macOS may ask you to
+  allow it in System Settings > Privacy & Security.
+
+Start with the output at 0 dB boost and check your monitor level first.

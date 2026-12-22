@@ -1,0 +1,152 @@
+name: build
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Cache JUCE
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: juce-8.0.4-doppelverb-windows
+
+      - name: Configure
+        run: cmake -S . -B build -A x64
+
+      - name: Build VST3, Standalone and tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $log = & cmake --build build --config Release --target NeptuneDoppelVerb_VST3 NeptuneDoppelVerb_Standalone DoppelDspTest DoppelPluginTest --parallel 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          $log | Select-Object -Last 40 | ForEach-Object { Write-Output $_ }
+          if ($code -ne 0) {
+            $log | Select-String -Pattern ': (fatal )?error |error LNK|unresolved external' | Select-Object -First 12 |
+              ForEach-Object { Write-Output "::error title=build::$($_.Line.Trim())" }
+            exit 1
+          }
+
+      - name: Engine and plugin tests (run side by side)
+        shell: pwsh
+        run: |
+          $dsp = (Get-ChildItem build -Recurse -Filter DoppelDspTest.exe | Select-Object -First 1).FullName
+          $plg = (Get-ChildItem build -Recurse -Filter DoppelPluginTest.exe | Select-Object -First 1).FullName
+          $a = Start-Process $dsp -RedirectStandardOutput dsp.log -NoNewWindow -PassThru
+          $b = Start-Process $plg -ArgumentList snapshots -RedirectStandardOutput plugin.log -NoNewWindow -PassThru
+          $null = $a.Handle; $null = $b.Handle      # keeps ExitCode readable
+          $a.WaitForExit(); $b.WaitForExit()
+          Get-Content dsp.log, plugin.log
+          Get-Content dsp.log, plugin.log | Select-String -Pattern '^FAIL' | Select-Object -First 10 | ForEach-Object { Write-Output "::error title=test::$($_.Line)" }
+          foreach ($t in @(@('DSP', $a.ExitCode, 'dsp.log'), @('PLUGIN', $b.ExitCode, 'plugin.log'))) {
+            if ($t[1] -ne 0 -or -not (Select-String -Path $t[2] -Pattern "ALL $($t[0]) TESTS PASSED" -Quiet)) { Write-Output "::error title=test::$($t[0]) tests failed (exit $($t[1]))"; $bad = $true }
+          }
+          if ($bad) { exit 1 }
+
+      - name: Validate VST3 with pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          $vst3 = Get-ChildItem build -Recurse -Directory -Filter "DoppelVerb.vst3" | Select-Object -First 1
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $log = & ./pluginval/pluginval.exe --strictness-level 8 --validate-in-process --timeout-ms 300000 $vst3.FullName 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          $log | Out-File pluginval.log
+          $log | Select-Object -Last 25
+          if ($code -ne 0 -or -not ($log | Select-String -SimpleMatch 'SUCCESS' -Quiet)) {
+            $log | Select-String -Pattern '!!!|FAILED|failed|assert' | Select-Object -First 8 | ForEach-Object { Write-Output "::error title=pluginval::$($_.Line.Trim())" }
+            exit 1
+          }
+
+      - name: Collect
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist, reports | Out-Null
+          Get-ChildItem build -Recurse -Directory -Filter "DoppelVerb.vst3" | Select-Object -First 1 | Copy-Item -Destination dist -Recurse
+          Get-ChildItem build -Recurse -Filter "DoppelVerb.exe" | Select-Object -First 1 | Copy-Item -Destination dist
+          Copy-Item README.md, CHANGELOG.md, docs/INSTALL.txt dist
+          foreach ($f in 'dsp.log', 'plugin.log', 'pluginval.log', 'snapshots') { if (Test-Path $f) { Copy-Item $f reports -Recurse } }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: DoppelVerb-Windows, path: dist }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: reports, path: reports }
+
+  macos:
+    runs-on: macos-15-intel     # output is still a universal binary
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Cache JUCE
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: juce-8.0.4-doppelverb-macos
+
+      - name: Configure (universal)
+        run: cmake -S . -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build AU, VST3 and tests
+        run: cmake --build build --config Release --target NeptuneDoppelVerb_AU NeptuneDoppelVerb_VST3 DoppelDspTest DoppelPluginTest -- -quiet
+
+      - name: Tests (run side by side)
+        run: |
+          "$(find build -type f -name DoppelDspTest -perm -111 | head -n 1)" > dsp.log & A=$!
+          "$(find build -type f -name DoppelPluginTest -perm -111 | head -n 1)" > plugin.log & B=$!
+          RA=0; RB=0; wait $A || RA=$?; wait $B || RB=$?
+          cat dsp.log plugin.log
+          [ $RA -eq 0 ] && [ $RB -eq 0 ]
+
+      - name: auval
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$(find build -type d -name 'DoppelVerb.component' | head -n 1)" ~/Library/Audio/Plug-Ins/Components/
+          codesign --force --deep -s - ~/Library/Audio/Plug-Ins/Components/DoppelVerb.component
+          killall -9 AudioComponentRegistrar || true
+          sleep 2
+          auval -strict -v aumf DpVb Nptn
+
+      - name: Collect
+        run: |
+          mkdir dist
+          cp -R "$(find build -type d -name 'DoppelVerb.component' | head -n 1)" dist/
+          cp -R "$(find build -type d -name 'DoppelVerb.vst3' | head -n 1)" dist/
+          cp README.md CHANGELOG.md docs/INSTALL.txt dist/
+          cd dist && zip -qry ../DoppelVerb-macOS.zip .
+
+      - uses: actions/upload-artifact@v4
+        with: { name: DoppelVerb-macOS, path: DoppelVerb-macOS.zip }
+
+  # Version tags only: attach the validated plugins to the GitHub Release.
+  release:
+    needs: [ windows, macos ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: artefacts }
+      - run: |
+          mkdir upload
+          (cd artefacts/DoppelVerb-Windows && zip -qry "../../upload/DoppelVerb-${TAG}-Windows-VST3.zip" .)
+          cp artefacts/DoppelVerb-macOS/DoppelVerb-macOS.zip "upload/DoppelVerb-${TAG}-macOS-AU-VST3.zip"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "DoppelVerb $TAG" --notes "See INSTALL.txt in the zip, and CHANGELOG.md for what's in this version."
+          gh release upload "$TAG" upload/*.zip --clobber
