@@ -23,7 +23,7 @@
 1. Update the version in `CMakeLists.txt` and `kVersion` in `Source/Parameters.h`, and the changelog.
 2. Push to `main` and wait for a green run. It runs both test programs, pluginval at strictness 8 and `auval -strict`.
 3. Look at the skin and About pictures in the run's **reports** download.
-4. Tag it, for example `v0.1.0`. The release job attaches:
+4. Tag it, for example `v0.1.0`. Each platform is attached as soon as its own checks pass:
    - `DoppelVerb-v0.1.0-Windows-VST3.zip` (VST3 folder, standalone .exe, docs)
    - `DoppelVerb-v0.1.0-macOS-AU-VST3.zip` (universal AU and VST3, docs)
 
