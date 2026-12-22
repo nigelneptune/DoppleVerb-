@@ -107,14 +107,25 @@ jobs:
 
       - name: Tests (run side by side)
         run: |
-          "$(find build -type f -name DoppelDspTest -perm -111 | head -n 1)" > dsp.log & A=$!
-          "$(find build -type f -name DoppelPluginTest -perm -111 | head -n 1)" > plugin.log & B=$!
+          # Only the finished programs: Xcode also leaves single-architecture copies in its intermediates.
+          pick() { find build -type f -name "$1" -perm -111 -not -path '*Objects-normal*' | head -n 1; }
+          DSP=$(pick DoppelDspTest); PLG=$(pick DoppelPluginTest)
+          find build -type f -name 'Doppel*Test' -perm -111
+          "$DSP" > dsp.log 2> dsp.err & A=$!
+          "$PLG" > plugin.log 2> plugin.err & B=$!
           RA=0; RB=0; wait $A || RA=$?; wait $B || RB=$?
-          cat dsp.log plugin.log
-          { grep -hE '^FAIL|differs:' dsp.log plugin.log || true; } | tr -s ' ' | head -n 40 | paste -sd '~' - | sed 's/~/ || /g' > fails.txt
+          cat dsp.log dsp.err plugin.log plugin.err
+          { grep -ahE '^FAIL|differs:' dsp.log plugin.log || true; } | tr -s ' ' | head -n 40 | paste -sd '~' - | sed 's/~/ || /g' > fails.txt
           if [ -s fails.txt ]; then echo "::error title=test::$(cat fails.txt)"; fi
-          if [ $RA -ne 0 ]; then echo "::error title=test::DSP tests failed (exit $RA), last line: $(tail -n 1 dsp.log)"; fi
-          if [ $RB -ne 0 ]; then echo "::error title=test::PLUGIN tests failed (exit $RB), last line: $(tail -n 1 plugin.log)"; fi
+          brief() { tail -n 6 "$1" | tr '\n' '~' | sed 's/~/ | /g'; }
+          if [ $RA -ne 0 ]; then echo "::error title=test::DSP tests failed (exit $RA), output: $(brief dsp.log) errors: $(brief dsp.err)"; fi
+          if [ $RB -ne 0 ]; then
+            echo "::error title=test::PLUGIN tests failed (exit $RB) $PLG, output: $(brief plugin.log) errors: $(brief plugin.err)"
+            if [ ! -s plugin.log ]; then      # died before the first check: does it also do that on its own?
+              RC=0; "$PLG" > again.log 2> again.err || RC=$?
+              echo "::error title=test::on its own: exit $RC, output: $(brief again.log) errors: $(brief again.err)"
+            fi
+          fi
           [ $RA -eq 0 ] && [ $RB -eq 0 ]
 
       - name: auval
