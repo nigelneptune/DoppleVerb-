@@ -4,8 +4,17 @@ namespace Doppel
 {
 using APF = juce::AudioParameterFloat;
 using APC = juce::AudioParameterChoice;
-using APB = juce::AudioParameterBool;
 using NR  = juce::NormalisableRange<float>;
+
+/** A switch that always reports exactly 0 or 1. juce::AudioParameterBool keeps whatever raw number the host
+    sent (0.795 = on), and a recall that doesn't flip the switch leaves it there, so hosts read back a stray value. */
+struct SwitchParameter final : juce::AudioParameterBool
+{
+    using juce::AudioParameterBool::AudioParameterBool;
+private:
+    float getValue() const override { return get() ? 1.f : 0.f; }
+};
+using APB = SwitchParameter;
 
 static juce::ParameterID id (const char* s) { return { s, 1 }; }
 
