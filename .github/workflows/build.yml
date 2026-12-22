@@ -111,16 +111,26 @@ jobs:
           "$(find build -type f -name DoppelPluginTest -perm -111 | head -n 1)" > plugin.log & B=$!
           RA=0; RB=0; wait $A || RA=$?; wait $B || RB=$?
           cat dsp.log plugin.log
+          { grep -hE '^FAIL|differs:' dsp.log plugin.log || true; } | tr -s ' ' | head -n 40 | paste -sd '~' - | sed 's/~/ || /g' > fails.txt
+          if [ -s fails.txt ]; then echo "::error title=test::$(cat fails.txt)"; fi
+          if [ $RA -ne 0 ]; then echo "::error title=test::DSP tests failed (exit $RA), last line: $(tail -n 1 dsp.log)"; fi
+          if [ $RB -ne 0 ]; then echo "::error title=test::PLUGIN tests failed (exit $RB), last line: $(tail -n 1 plugin.log)"; fi
           [ $RA -eq 0 ] && [ $RB -eq 0 ]
 
       - name: auval
+        if: ${{ !cancelled() }}      # one run should report everything; a failed test still fails the job
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
           cp -R "$(find build -type d -name 'DoppelVerb.component' | head -n 1)" ~/Library/Audio/Plug-Ins/Components/
           codesign --force --deep -s - ~/Library/Audio/Plug-Ins/Components/DoppelVerb.component
           killall -9 AudioComponentRegistrar || true
           sleep 2
-          auval -strict -v aumf DpVb Nptn
+          R=0; auval -strict -v aumf DpVb Nptn > auval.log 2>&1 || R=$?
+          cat auval.log
+          if [ $R -ne 0 ]; then
+            { grep -E 'ERROR|FAIL|FATAL' auval.log || tail -n 5 auval.log; } | head -n 6 | while read -r l; do echo "::error title=auval::$l"; done
+            exit 1
+          fi
 
       - name: Collect
         run: |
