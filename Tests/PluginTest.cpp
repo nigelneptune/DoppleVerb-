@@ -73,10 +73,16 @@ static void testState()
     juce::MemoryBlock saved;
     juce::Random rng (11);
     std::vector<float> values;
+    // Compare settings, not raw host values: JUCE reports an off switch as whatever 0..0.5 number it was sent.
+    auto setting = [] (juce::AudioProcessorParameter* x)
+    {
+        auto& r = *dynamic_cast<juce::RangedAudioParameter*> (x);
+        return r.convertTo0to1 (r.convertFrom0to1 (r.getValue()));
+    };
     {
         DoppelVerbProcessor a;
         for (auto* param : a.getParameters()) param->setValueNotifyingHost (rng.nextFloat());
-        for (auto* param : a.getParameters()) values.push_back (param->getValue());
+        for (auto* param : a.getParameters()) values.push_back (setting (param));
         a.setLocked (pid::revPreGrid, true);
         a.setSkin (Neptune::NeptuneGreen);
         a.copyABToOther();
@@ -86,7 +92,7 @@ static void testState()
     b.setStateInformation (saved.getData(), (int) saved.getSize());
     bool same = true;
     for (int i = 0; i < (int) values.size(); ++i)
-        if (std::abs (b.getParameters()[i]->getValue() - values[(size_t) i]) > 1.0e-4f)
+        if (std::abs (setting (b.getParameters()[i]) - values[(size_t) i]) > 1.0e-4f)
         { same = false; std::printf ("     differs: %s\n", b.getParameters()[i]->getName (40).toRawUTF8()); }
     check (same, "every parameter survives save and recall");
     check (b.isLocked (pid::revPre) && b.isLocked (pid::revPreSync), "locks survive (one lock per timed control)");

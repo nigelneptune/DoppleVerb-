@@ -72,9 +72,11 @@ static void testReverb (double sr)
     for (int algo = 0; algo < 5; ++algo)      // steady noise: wet level close to the input level, decorrelated sides
     {
         ReverbParams p; p.algo = algo; p.early = 0.f;
-        Rng rng (77);
-        const auto o = renderReverb (sr, p, 4.0, [&] (int) { return rng.nextBi() * 0.25f; });
-        const double lvl = db (power (o.l, sr, 2.0, 4.0)) - db (0.25 * 0.25 / 3.0);
+        // Band-limited noise: white noise at 96 kHz lies mostly above the reverb's high cut.
+        Rng rng (77); OnePole f1, f2; f1.setCutoff (4000.f, (float) sr); f2.setCutoff (4000.f, (float) sr);
+        std::vector<float> input;
+        const auto o = renderReverb (sr, p, 4.0, [&] (int) { input.push_back (f2.lp (f1.lp (rng.nextBi() * 0.5f))); return input.back(); });
+        const double lvl = db (power (o.l, sr, 2.0, 4.0)) - db (power (input, sr, 2.0, 4.0));
         std::snprintf (name, sizeof name, "wet level vs input, algo %d @ %.0f Hz (dB)", algo, sr);
         check (lvl > -9.0 && lvl < 3.0, name, lvl, 0.0);
         double lr = 0, ll = 0, rr = 0;
