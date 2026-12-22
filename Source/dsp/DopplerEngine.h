@@ -38,7 +38,7 @@ public:
         glide = 1.f - std::exp (-1.f / (0.003f * fs));
         fadeStep = 1.f / (0.025f * fs);
         for (auto* s : { &wetAmt, &revAmt, &widthS, &distS }) s->setTime (25.f, fs);
-        sweep.setTime (150.f, fs); panS.setTime (15.f, fs);
+        sweep.setTime (150.f, fs); panS.setTime (15.f, fs); nearS.setTime (10.f, fs);
         started = false; phase = 0.0;
         reset();
     }
@@ -85,16 +85,18 @@ public:
             const float ph = (float) phase;
             phase += inc; if (phase >= 1.0) phase -= std::floor (phase);
             const float s = distanceAt (ph);                                // 0 = closest, 1 = furthest
-            const float target = kBase + sweep.next() * (rev ? 1.f - s : s);
+            const double target = kBase + (double) sweep.next() * (double) (rev ? 1.f - s : s);
+            nearS.target = s;
+            const float sl = nearS.next();                                  // level / air never step on a jump
 
-            const float prev = head;
+            const double prev = head;
             bool jumped = false;
-            const float err = target - head;
-            if (std::abs (err) > 0.020f * fs && fade >= 1.f)                // transport jump, big edit
+            const double err = target - head;
+            if (std::abs (err) > 0.020 * fs && fade >= 1.f)                // transport jump, big edit
             { oldHead = head; head = target; fade = 0.f; jumped = true; }
             else
-                head += std::clamp (glide * err, -0.75f, 0.75f);
-            ratio = jumped ? ratio : 1.f - (head - prev);
+                head += std::clamp ((double) glide * err, -0.75, 0.75);
+            ratio = jumped ? ratio : (float) (1.0 - (head - prev));
 
             // ---- stereo path -----------------------------------------------------------
             panS.target = panAt (rev ? 1.f - ph : ph);
@@ -131,12 +133,12 @@ public:
             // ---- distance: level and air absorption ------------------------------------------
             if ((i & 15) == 0)
             {
-                const float hz = 19000.f * std::exp (-1.7f * dist * s);
+                const float hz = 19000.f * std::exp (-1.7f * dist * sl);
                 air[0].setCutoff (hz, fs); air[1].setCutoff (hz, fs);
             }
             const float f0 = air[0].lp (y0), f1 = air[1].lp (y1);
             const float airMix = std::min (1.f, dist * 4.f);                // exactly transparent at 0 %
-            const float att = 1.f / (1.f + 2.5f * dist * s);
+            const float att = 1.f / (1.f + 2.5f * dist * sl);
             y0 = (y0 + (f0 - y0) * airMix) * att;
             y1 = (y1 + (f1 - y1) * airMix) * att;
 
@@ -158,7 +160,7 @@ public:
     float getPhase() const noexcept    { return (float) phase; }
 
 private:
-    static constexpr float kBase = 4.f;
+    static constexpr double kBase = 4.0;
 
     float distanceAt (float ph) const noexcept
     {
@@ -188,9 +190,10 @@ private:
     std::array<DelayLine, 2> line;
     std::array<OnePole, 2> air;
     double phase = 0.0;
-    float head = kBase, oldHead = kBase, fade = 1.f, fadeStep = 0.001f, glide = 0.01f, ratio = 1.f;
-    float grainPhase = 0.f, lastP2 = 0.f, grainD[2] = { kBase, kBase };
-    Smooth wetAmt, revAmt, widthS, distS, sweep, panS;
+    double head = kBase, oldHead = kBase, grainD[2] = { kBase, kBase };
+    float fade = 1.f, fadeStep = 0.001f, glide = 0.01f, ratio = 1.f;
+    float grainPhase = 0.f, lastP2 = 0.f;
+    Smooth wetAmt, revAmt, widthS, distS, sweep, panS, nearS;
     float livePan = 0.f, liveDist = 0.f;
     bool started = false;
 };

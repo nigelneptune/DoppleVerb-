@@ -67,11 +67,12 @@ public:
         return a + f * (b - a);
     }
 
-    /** 4-point Lagrange (same interpolator as SynchroDoppler 5050). Needs d >= 1. */
-    float read (float d) const noexcept
+    /** 4-point Lagrange (same interpolator as SynchroDoppler 5050). Needs d >= 1.
+        Takes a double: a float can't resolve fractions of a sample at multi-second delays. */
+    float read (double d) const noexcept
     {
-        d = std::clamp (d, 1.f, maxDelay);
-        const int i = (int) d; const float t = d - (float) i;
+        d = std::clamp (d, 1.0, (double) maxDelay);
+        const int i = (int) d; const float t = (float) (d - (double) i);
         const float ym = readInt (i - 1), y0 = readInt (i), y1 = readInt (i + 1), y2 = readInt (i + 2);
         const float tm1 = t - 1.f, tm2 = t - 2.f, tp1 = t + 1.f;
         return -t * tm1 * tm2 * (1.f / 6.f) * ym + tp1 * tm1 * tm2 * 0.5f * y0

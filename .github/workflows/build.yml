@@ -46,7 +46,9 @@ jobs:
           $null = $a.Handle; $null = $b.Handle      # keeps ExitCode readable
           $a.WaitForExit(); $b.WaitForExit()
           Get-Content dsp.log, plugin.log
-          Get-Content dsp.log, plugin.log | Select-String -Pattern '^FAIL' | Select-Object -First 10 | ForEach-Object { Write-Output "::error title=test::$($_.Line)" }
+          # GitHub shows at most 10 annotations per step, so send several failures in each.
+          $fails = @(Get-Content dsp.log, plugin.log | Select-String -Pattern '^FAIL' | ForEach-Object { ($_.Line -replace '\s+', ' ') })
+          for ($i = 0; $i -lt $fails.Count; $i += 6) { Write-Output ("::error title=test::" + ($fails[$i..([Math]::Min($i + 5, $fails.Count - 1))] -join ' || ')) }
           foreach ($t in @(@('DSP', $a.ExitCode, 'dsp.log'), @('PLUGIN', $b.ExitCode, 'plugin.log'))) {
             if ($t[1] -ne 0 -or -not (Select-String -Path $t[2] -Pattern "ALL $($t[0]) TESTS PASSED" -Quiet)) { Write-Output "::error title=test::$($t[0]) tests failed (exit $($t[1]))"; $bad = $true }
           }

@@ -189,8 +189,8 @@ public:
                 y = dampLow[s] * y + (1.f - dampLow[s]) * lpDamp[s].lp (y);
                 v[k] = y;
                 const float tap2 = tank[s].readLinear (d * (0.31f + 0.045f * (float) k));
-                o0 += kSignL[k] * (y + kSignR[k] * tap2);
-                o1 += kSignR[k] * (y - kSignL[k] * tap2);
+                o0 += kSignL[k] * y + kTapL[k] * tap2;
+                o1 += kSignR[k] * y + kTapR[k] * tap2;
             }
 
             // fast Walsh-Hadamard: lossless mixing of all eight lines
@@ -242,6 +242,8 @@ private:
     static constexpr std::array<float, 8> lineMs { 61.3f, 70.9f, 79.7f, 89.1f, 98.3f, 109.7f, 124.1f, 138.7f };
     static constexpr float kSignL[8]  = { 1, -1,  1, -1,  1, -1,  1, -1 };
     static constexpr float kSignR[8]  = { 1,  1, -1, -1,  1,  1, -1, -1 };
+    static constexpr float kTapL[8]   = { 1, -1, -1,  1,  1, -1, -1,  1 };   // all four rows are orthogonal, so
+    static constexpr float kTapR[8]   = { 1,  1,  1,  1, -1, -1, -1, -1 };   // L and R stay decorrelated (mono-safe)
     static constexpr float kSignIn[8] = { 1,  1, -1,  1,  1, -1, -1, -1 };
 
     struct Tap { float ms = 0.f, g = 0.f; };
